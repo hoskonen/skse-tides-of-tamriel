@@ -1,3 +1,15 @@
+# Only mod sources go in the repo: plugin code, Papyrus, mod data, build config, license.
+
+# documents and AI assistant files
+docs/
+*.md
+CLAUDE.md
+AGENTS.md
+.claude/
+.cursor/
+.cursorrules
+.aider*
+
 # dot folders
 .cache/
 .idea/
@@ -5,12 +17,11 @@
 .vscode/
 .xmake/
 
-# folders
+# build output
 build/
-vs*/
-
-# files
+vsxmake*/
 *.zip
 compile_commands.json
--vs*/
-+vsxmake*/
+
+# compiled Papyrus
+*.pex

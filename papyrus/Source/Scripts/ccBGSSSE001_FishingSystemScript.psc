@@ -505,6 +505,9 @@ string TIDES_NOT_BITING_TEXT = "Fish seem to not be biting at this spot."
 bool tidesCast = False          ; this cast was drawn by the plugin
 bool tidesNoBite = False        ; nothing bites within the wait limit
 float tidesWait = 0.0           ; real seconds until the bite, or the wait limit
+float TIDES_HINT_DELAY = 60.0   ; real seconds without a bite before the hint shows
+bool tidesHintDue = False       ; the next start update shows the hint, then waits the rest
+float tidesWaitLeft = 0.0       ; real seconds of the start wait still to go after the hint
 
 ;/
  / Radiant Quests
@@ -540,6 +543,18 @@ Event OnUpdate()
 		FishingDebug("    ...start")
 		; We've waited the initial waiting period after showing
 		; the population count. Move on to the catch sequence.
+		; ---------- Tides of Tamriel: a minute without a bite: say why, then wait the rest.
+		If tidesHintDue
+			tidesHintDue = False
+			string hint = FishingEnv.GetCastHint()
+			TidesTrace("no bite after " + TIDES_HINT_DELAY + " s: " + hint)
+			If hint != ""
+				Debug.Notification(hint)
+			EndIf
+			RegisterForSingleUpdate(tidesWaitLeft)
+			handlingInputOrUpdate = False
+			return
+		EndIf
 		; ---------- Tides of Tamriel: nothing bit within the wait limit; reel in like an
 		; early reel, without touching the population.
 		If tidesNoBite
@@ -716,7 +731,15 @@ Function RegisterForNextUpdate(Int aiUpdateType)
         RegisterForSingleUpdate(0.0100000)
     ElseIf aiUpdateType == UPDATETYPE_START
         FishingDebug("    ...start")
-        RegisterForSingleUpdate(GetInitialWaitingPeriod() * fTimeMult)
+		; Tides of Tamriel: a long wait stops once after a minute to say why fish are slow.
+		float startWait = GetInitialWaitingPeriod() * fTimeMult
+		If tidesCast && startWait > TIDES_HINT_DELAY + 5.0
+			tidesHintDue = True
+			tidesWaitLeft = startWait - TIDES_HINT_DELAY
+			RegisterForSingleUpdate(TIDES_HINT_DELAY)
+		Else
+			RegisterForSingleUpdate(startWait)
+		EndIf
     ElseIf aiUpdateType == UPDATETYPE_SEQUENCE
         FishingDebug("    ...sequence")
         if nextCatchData && IsFishCatchType(nextCatchData.getCatchType())
@@ -888,6 +911,10 @@ Function StartPlayerInteraction(ccBGSSSE001_FishingActScript akFishingSupplies, 
 	currentSystemState = SYSTEMSTATE_SETTINGUP
     CheckEnableDebug()
     currentFishingSupplies = akFishingSupplies
+	; Tides of Tamriel: measure the water at the cast point while the camera and rod set up.
+	If SKSE.GetPluginVersion(TIDES_PLUGIN_NAME) >= 0
+		FishingEnv.PrepareSpot(akFishingSupplies)
+	EndIf
     ResetSystem()
 	
     currentFishingRodType = GetCurrentFishingRodType()
@@ -2068,6 +2095,10 @@ Function CatchSuccess()
 	If IsFishCatchType(catchType)
 		TryToStartQuestAfterFirstCatch()
 		currentFishingSupplies.UpdateFishCatchSuccess()
+		; Tides of Tamriel: the area's stock, in the plugin's co-save
+		If tidesCast
+			FishingEnv.ReportCatch(currentFishingSupplies, True)
+		EndIf
 
 		; DINO: population reduction as chance instead of always
         if should_reduce_pop(False)
@@ -2296,6 +2327,11 @@ Function CatchFail(Bool abFastExit, Bool abReduceFishPopulation)
         ;Wait(DURATION_CATCH)
 		Wait(0.5)
     EndIf
+
+	; Tides of Tamriel: a hooked fish that got away spooks the rest
+	If tidesCast && abReduceFishPopulation
+		FishingEnv.ReportCatch(currentFishingSupplies, False)
+	EndIf
 
     ; DINO: population reduction as chance instead of always
     if abReduceFishPopulation && should_reduce_pop(True)
@@ -2701,6 +2737,8 @@ Function ClearFishingAttemptVariables()
 	tidesCast = False
 	tidesNoBite = False
 	tidesWait = 0.0
+	tidesHintDue = False
+	tidesWaitLeft = 0.0
 EndFunction
 
 ; ---------- Includes Fancy Fishing changes if installed

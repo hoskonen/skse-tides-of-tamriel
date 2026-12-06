@@ -2,6 +2,8 @@
 
 #include "Settings.h"
 #include "Species.h"
+#include "Spot.h"
+#include "Stock.h"
 
 #include <cmath>
 #include <limits>
@@ -29,10 +31,6 @@ namespace Cast
 		// The cast animation takes a moment; no bite before this.
 		constexpr float kMinWait = 2.0f;
 
-		// Vanilla counts 4 fish as a full spot. Stock never reaches zero: fish drift in.
-		constexpr float kFullPopulation = 4.0f;
-		constexpr float kMinStock = 0.1f;
-		constexpr float kMaxStock = 1.5f;
 
 		std::mutex         lock;
 		std::mt19937       rng{ std::random_device{}() };
@@ -114,11 +112,6 @@ namespace Cast
 			return a_rare && (a_rod == Rod::Alikri || a_rod == Rod::Argonian) ? kSpecialRodRare : 1.0f;
 		}
 
-		float StockFactor(std::int32_t a_population)
-		{
-			return std::clamp(static_cast<float>(a_population) / kFullPopulation, kMinStock, kMaxStock);
-		}
-
 		struct Candidate
 		{
 			const Species::Profile* profile{ nullptr };  // nullptr = junk
@@ -127,7 +120,52 @@ namespace Cast
 			float                   month{ 1.0f };
 			float                   rod{ 1.0f };
 		};
-	}
+
+		// What a long wait says about this cast, in words: the weakest of stock, spot, hidden
+		// richness and light. Shown by the fishing script after a minute without a bite.
+		std::string Hint(float a_stock, const Spot::Score& a_spot, const std::vector<Candidate>& a_candidates)
+		{
+			float weightSum = 0.0f;
+			float lightSum = 0.0f;
+			for (const auto& candidate : a_candidates) {
+				if (candidate.profile && candidate.rate > 0.0f) {
+					weightSum += candidate.rate / candidate.light;
+					lightSum += candidate.rate;
+				}
+			}
+			const float light = weightSum > 0.0f ? lightSum / weightSum : 1.0f;
+
+			enum class Cause { None, Stock, Shallow, Spot, Scarce, Light };
+			Cause cause = Cause::None;
+			float lowest = 0.85f;  // above this nothing stands out
+			const auto consider = [&](Cause a_cause, float a_factor) {
+				if (a_factor < lowest) {
+					lowest = a_factor;
+					cause = a_cause;
+				}
+			};
+			consider(Cause::Stock, a_stock);
+			if (a_spot.measured) {
+				consider(a_spot.depthFactor < 0.8f ? Cause::Shallow : Cause::Spot, a_spot.quality);
+				consider(Cause::Scarce, a_spot.richness);
+			}
+			consider(Cause::Light, light);
+
+			switch (cause) {
+			case Cause::Stock:
+				return "The fish here seem wary. This spot may need a rest.";
+			case Cause::Shallow:
+				return "The water here seems too shallow for many fish.";
+			case Cause::Spot:
+				return "This doesn't look like a spot fish favour.";
+			case Cause::Scarce:
+				return "Fish seem scarce in these waters.";
+			case Cause::Light:
+				return "The fish don't seem to feed at this hour.";
+			default:
+				return "It looks like the fish here are passive today.";
+			}
+		}	}
 
 	Result Start(const Input& a_input)
 	{
@@ -142,7 +180,10 @@ namespace Cast
 		const auto  hour = calendar ? calendar->GetHour() : 12.0f;
 		const auto  month = calendar ? (std::min<std::uint32_t>)(calendar->GetMonth(), 11) : 0u;
 
-		const auto stock = StockFactor(a_input.population);
+		// Density D: the area's stock in the co-save (vanilla's population is only logged).
+		const auto density = Stock::Get(a_input.spot);
+		const auto stock = density.factor;
+		const auto spot = Spot::ForCast(a_input.spot);
 		const auto settings = Settings::Get();
 		const auto waitLimit = settings.waitLimit;
 
@@ -162,7 +203,7 @@ namespace Cast
 			candidate.light = LightAt(profile.light, hour);
 			candidate.month = profile.months[month];
 			candidate.rod = SizeFactor(rod, profile.size) * RareFactor(rod, profile.rare);
-			candidate.rate = kFishPerSecond * weight * stock * candidate.light * candidate.month * candidate.rod;
+			candidate.rate = kFishPerSecond * weight * stock * spot.total * candidate.light * candidate.month * candidate.rod;
 			fishTotal += candidate.rate;
 			candidates.push_back(candidate);
 		}
@@ -177,9 +218,13 @@ namespace Cast
 		// The report for the debug menu and the log.
 		Report report;
 		report.spot = a_input.spot ? a_input.spot->GetFormID() : 0;
-		report.conditions = std::format("{} {}, hour {:.1f}, month {}, rod {}, population {} (stock x{:.2f})",
-			BiomeName(biome), a_input.raining ? "rain" : "clear", hour, month, RodName(rod), a_input.population, stock);
+		report.conditions = std::format("{} {}, hour {:.1f}, month {}, rod {}, stock {:.2f} x drift {:.2f} = x{:.2f} (vanilla population {})",
+			BiomeName(biome), a_input.raining ? "rain" : "clear", hour, month, RodName(rod), density.stock, density.drift, stock,
+			a_input.population);
 		report.total = total;
+		report.spotFactor = spot.total;
+		report.hint = Hint(density.stock, spot, candidates);  // a low drift day reads as "passive today"
+		report.spotLines = Spot::Describe(spot);
 		report.waitLimit = waitLimit;
 		for (const auto& candidate : candidates) {
 			Report::Entry entry;
@@ -232,9 +277,13 @@ namespace Cast
 		if (!settings.logCasts) {
 			return result;
 		}
+		Spot::TraceLine();  // debug: where the line really lands
 
 		// Debug trace: every factor of this cast.
 		logs::info("Cast #{} at spot {:08X}: {}", report.number, report.spot, report.conditions);
+		for (const auto& line : report.spotLines) {
+			logs::info("  {}", line);
+		}
 		logs::info("  total {:.4f}/s (fish {:.4f}, junk {:.4f}): mean wait {:.1f} s, limit {}",
 			total, fishTotal, junk.rate, 1.0f / total,
 			waitLimit > 0.0f ? std::format("{:.0f} s", waitLimit) : "none"s);
@@ -246,6 +295,7 @@ namespace Cast
 					entry.name, 100.0f * entry.share, entry.weight, entry.light, entry.month, entry.rod);
 			}
 		}
+		logs::info("  hint after a minute: {}", report.hint);
 		if (result.bite) {
 			logs::info("  -> bite after {:.1f} s: {}", result.wait, report.caught);
 		} else {

@@ -2,6 +2,8 @@
 
 #include "Cast.h"
 #include "Settings.h"
+#include "Spot.h"
+#include "Stock.h"
 
 namespace FishingEnv
 {
@@ -31,6 +33,13 @@ namespace FishingEnv
 			return result.bite ? result.wait : -1.0f;
 		}
 
+		// Measures the water where a cast at this spot will land, ahead of the cast: the
+		// measurement runs on the main thread, and StartCast only reads it.
+		void PrepareSpot(RE::StaticFunctionTag*, RE::TESObjectREFR* a_spot)
+		{
+			Spot::Prepare(a_spot);
+		}
+
 		// The catch-data record drawn by the last StartCast, or None for junk or no bite.
 		RE::TESForm* GetCastCatch(RE::StaticFunctionTag*)
 		{
@@ -43,6 +52,18 @@ namespace FishingEnv
 		{
 			const auto result = Cast::LastResult();
 			return result.bite && result.rare;
+		}
+
+		// A fish was landed (a_landed) or got away at this spot: lowers the area's stock.
+		void ReportCatch(RE::StaticFunctionTag*, RE::TESObjectREFR* a_spot, bool a_landed)
+		{
+			Stock::Catch(a_spot, a_landed);
+		}
+
+		// Why the last cast is slow, in words, for a notification while the player waits.
+		RE::BSFixedString GetCastHint(RE::StaticFunctionTag*)
+		{
+			return Cast::LastReport().hint;
 		}
 
 		// Real seconds a cast waits at most; 0 = until a bite.
@@ -69,8 +90,11 @@ namespace FishingEnv
 	{
 		a_vm->RegisterFunction("GetPluginVersion"sv, ScriptName, GetPluginVersion, true);
 		a_vm->RegisterFunction("StartCast"sv, ScriptName, StartCast);
+		a_vm->RegisterFunction("PrepareSpot"sv, ScriptName, PrepareSpot, true);
 		a_vm->RegisterFunction("GetCastCatch"sv, ScriptName, GetCastCatch, true);
 		a_vm->RegisterFunction("IsCastRare"sv, ScriptName, IsCastRare, true);
+		a_vm->RegisterFunction("GetCastHint"sv, ScriptName, GetCastHint, true);
+		a_vm->RegisterFunction("ReportCatch"sv, ScriptName, ReportCatch, true);
 		a_vm->RegisterFunction("GetWaitLimit"sv, ScriptName, GetWaitLimit, true);
 		a_vm->RegisterFunction("SetWaitLimit"sv, ScriptName, SetWaitLimit, true);
 		a_vm->RegisterFunction("IsPapyrusTrace"sv, ScriptName, IsPapyrusTrace, true);

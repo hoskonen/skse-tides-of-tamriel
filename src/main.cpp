@@ -2,6 +2,7 @@
 #include "Menu.h"
 #include "Settings.h"
 #include "Species.h"
+#include "Stock.h"
 
 namespace
 {
@@ -43,6 +44,8 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 		logs::error("Papyrus registration failed");
 		return false;
 	}
+
+	Stock::Install();
 
 	if (!SKSE::GetMessagingInterface()->RegisterListener(OnMessage)) {
 		logs::error("Messaging listener registration failed");

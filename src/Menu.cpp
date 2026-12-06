@@ -3,6 +3,7 @@
 #include "Cast.h"
 #include "Settings.h"
 #include "Species.h"
+#include "Spot.h"
 #include "SpotProbe.h"
 
 #include <chrono>
@@ -97,6 +98,9 @@ namespace Menu
 
 			Label(std::format("Cast #{} at spot {:08X}", report.number, report.spot));
 			Label(report.conditions);
+			for (const auto& line : report.spotLines) {
+				Label(std::format("Spot: {}", line));
+			}
 			Label(std::format("Total {:.4f} bites/s: mean wait {:.1f} s, limit {}", report.total,
 				report.total > 0.0f ? 1.0f / report.total : 0.0f,
 				report.waitLimit > 0.0f ? std::format("{:.0f} s", report.waitLimit) : "none"s));
@@ -133,6 +137,91 @@ namespace Menu
 				}
 				ImGui::EndTable();
 			}
+		}
+
+		void __stdcall RenderFishingSpot()
+		{
+			const auto current = Spot::Latest();
+			if (current.spot == 0) {
+				ImGui::TextWrapped("No fishing spot yet this session. Start fishing anywhere and this page shows what the "
+								   "water there is like and how good the spot is.");
+				return;
+			}
+			const auto& s = current.score;
+			if (!s.measured) {
+				Label(std::format("Spot {:08X}: not measured yet", current.spot));
+				return;
+			}
+
+			Label(std::format("{}: {} spot (x{:.2f})", s.place, Spot::Rating(s.total), s.total));
+			ImGui::Spacing();
+
+			// What a player would notice, in words.
+			if (s.depthKnown) {
+				Label(std::format("- Water about {:.1f} m deep{}", s.depth / 70.0f,
+					s.depth < 70.0f ? ": too shallow for most fish" : s.depth >= 210.0f ? ": deep enough to hold big fish" : ""));
+			} else {
+				Label("- Depth unknown: the line found no bottom");
+			}
+			if (s.shore >= 0.05f && s.shore <= 0.6f) {
+				Label("- Along the bank, where fish come to feed");
+			} else if (s.shore > 0.85f) {
+				Label("- A small pocket of water with land almost all round");
+			} else if (s.shore < 0.05f) {
+				Label("- Open water");
+			}
+			if (s.waterfall > 0.0f) {
+				Label(std::format("- A waterfall {:.0f} m away: a plunge pool", s.waterfall / 70.0f));
+			}
+			if (s.current > 0) {
+				Label("- Fast water nearby: a current seam");
+			}
+			if (s.cover > 0) {
+				Label(std::format("- Cover in the water: {} rock(s), log(s) or plant(s) nearby", s.cover));
+			}
+			if (!s.fishSeen.empty()) {
+				std::string fish;
+				for (const auto& name : s.fishSeen) {
+					fish += fish.empty() ? name : ", " + name;
+				}
+				Label(std::format("- Fish seen nearby: {}", fish));
+			} else if (s.fishSigns > 0) {
+				Label("- Signs of fish nearby");
+			}
+			if (s.handPlaced) {
+				Label("- A known fishing spot");
+			}
+
+			ImGui::Spacing();
+			constexpr auto flags = ImGui::ImGuiTableFlags_RowBg | ImGui::ImGuiTableFlags_Borders | ImGui::ImGuiTableFlags_SizingStretchProp;
+			if (ImGui::BeginTable("FishingSpot##TidesOfTamriel", 3, flags)) {
+				ImGui::TableSetupColumn("Factor");
+				ImGui::TableSetupColumn("Measured");
+				ImGui::TableSetupColumn("Multiplier");
+				ImGui::TableHeadersRow();
+				const auto row = [](std::string_view a_name, const std::string& a_value, float a_factor) {
+					ImGui::TableNextRow();
+					ImGui::TableNextColumn();
+					Label(std::string{ a_name });
+					ImGui::TableNextColumn();
+					Label(a_value);
+					ImGui::TableNextColumn();
+					Label(std::format("x{:.2f}", a_factor));
+				};
+				row("Depth", s.depthKnown ? std::format("{:.0f} units ({})", s.depth, s.depthSource) : "unknown"s, s.depthFactor);
+				row("Shore", std::format("{:.0f}% dry within 512", 100.0f * s.shore), s.shoreFactor);
+				row("Current", std::format("{} fast-water effect(s)", s.current), s.currentFactor);
+				row("Waterfall", s.waterfall > 0.0f ? std::format("{:.0f} units", s.waterfall) : "none"s, s.waterfallFactor);
+				row("Cover", std::format("{} in the water within 512", s.cover), s.coverFactor);
+				row("Fish signs", std::format("{} within 1000", s.fishSigns), s.fishFactor);
+				row("Hand-placed", s.handPlaced ? "yes"s : "no"s, s.handPlacedFactor);
+				row("Quality", "product, 0.3-2.0"s, s.quality);
+				row("Hidden richness", "hidden in play"s, s.richness);
+				row("Spot", "quality x richness"s, s.total);
+				ImGui::EndTable();
+			}
+			ImGui::Spacing();
+			ImGui::TextWrapped("%s", std::format("Spot {:08X}, {}", current.spot, s.where).c_str());
 		}
 
 		void __stdcall RenderSpecies()
@@ -246,8 +335,9 @@ namespace Menu
 					Label(std::format("{}: {} (nearest {:.0f})", SpotProbe::kFeatureNames[i], r.featureCounts[i], r.featureNearest[i]));
 				}
 			}
-			if (ImGui::BeginTable("Refs##TidesProbe", 4, ImGui::ImGuiTableFlags_RowBg | ImGui::ImGuiTableFlags_Borders | ImGui::ImGuiTableFlags_SizingStretchProp)) {
+			if (ImGui::BeginTable("Refs##TidesProbe", 5, ImGui::ImGuiTableFlags_RowBg | ImGui::ImGuiTableFlags_Borders | ImGui::ImGuiTableFlags_SizingStretchProp)) {
 				ImGui::TableSetupColumn("Dist");
+				ImGui::TableSetupColumn("Height");
 				ImGui::TableSetupColumn("Object");
 				ImGui::TableSetupColumn("Model");
 				ImGui::TableSetupColumn("Features");
@@ -256,6 +346,8 @@ namespace Menu
 					ImGui::TableNextRow();
 					ImGui::TableNextColumn();
 					Label(std::format("{:.0f}", ref.distance));
+					ImGui::TableNextColumn();
+					Label(std::format("{:+.0f} {}", ref.height, ref.inWater ? "wet" : "dry"));
 					ImGui::TableNextColumn();
 					Label(std::format("{} {:08X} {}", ref.type, ref.formID, ref.name));
 					ImGui::TableNextColumn();
@@ -276,6 +368,7 @@ namespace Menu
 		}
 		SKSEMenuFramework::SetSection(kSection);
 		SKSEMenuFramework::AddSectionItem("Settings", RenderSettings);
+		SKSEMenuFramework::AddSectionItem("Fishing spot", RenderFishingSpot);
 		SKSEMenuFramework::AddSectionItem("Last cast", RenderLastCast);
 		SKSEMenuFramework::AddSectionItem("Species", RenderSpecies);
 		SKSEMenuFramework::AddSectionItem("Spot probe", RenderSpotProbe);

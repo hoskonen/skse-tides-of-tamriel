@@ -15,12 +15,25 @@ Int Function GetPluginVersion() Global Native
 ; GetWaitLimit().
 Float Function StartCast(ObjectReference akSpot, Int aiBiomeType, Bool abRaining, Int aiRodType, Int aiPopulation) Global Native
 
+; Measures the water where a cast at akSpot will land (depth, shore, current, cover), ahead
+; of StartCast: the plugin does it on the game's main thread and StartCast reads the result.
+; Call when fishing starts. A spot measured before, still standing in the same place, is skipped.
+Function PrepareSpot(ObjectReference akSpot) Global Native
+
 ; The catch-data record drawn by the last StartCast, or None for junk or no bite.
 ; Cast it to ccBGSSSE001_CatchData.
 Form Function GetCastCatch() Global Native
 
 ; True if the last StartCast drew a rare species (rare-catch fanfare).
 Bool Function IsCastRare() Global Native
+
+; A fish was landed (abLanded) or got away at akSpot. Lowers the fish stock of the area
+; (kept in the SKSE co-save; regrows over a few game days).
+Function ReportCatch(ObjectReference akSpot, Bool abLanded) Global Native
+
+; Why the last StartCast is slow, in words ("The fish here seem wary. ..."), for a
+; notification while the player waits.
+String Function GetCastHint() Global Native
 
 ; Real seconds a cast waits at most before giving up; 0 waits until a bite.
 ; Starts from settings.json; SetWaitLimit changes it until the game restarts.

@@ -16,11 +16,12 @@ namespace SpotProbe
 		Wood,          // logs, stumps, driftwood, roots
 		Plants,        // reeds, lily pads, kelp
 		Structure,     // docks, piers, bridges, mills, boats
-		Fish,          // fish critters and spawners
+		Fish,          // CC fish shoals, pond fish and their spawners
+		FishingSpot,   // CC fishing supplies and their effect markers
 		kCount
 	};
 	inline constexpr std::array<std::string_view, static_cast<std::size_t>(Feature::kCount)> kFeatureNames{
-		"waterfall", "flowing water", "rock", "wood", "plants", "structure", "fish"
+		"waterfall", "flowing water", "rock", "wood", "plants", "structure", "fish", "fishing spot"
 	};
 
 	struct Sample
@@ -38,7 +39,10 @@ namespace SpotProbe
 		std::string name;      // base name, or editor ID if the game kept one
 		std::string model;
 		float       distance{ 0.0f };
-		std::string features;  // matched features, comma separated; "water plane" for water activators
+		float       height{ 0.0f };  // reference z - water surface
+		bool          inWater{ false };  // outdoors: terrain under it below the surface; caves: origin below it
+		std::uint32_t featureMask{ 0 };  // bit per Feature
+		std::string   features;  // matched features, comma separated; "water plane" for water activators
 	};
 
 	struct Result
@@ -82,6 +86,11 @@ namespace SpotProbe
 		std::uint32_t                                                         waterPlanes{ 0 };
 		std::vector<Ref>                                                      refs;  // matched ones, nearest first
 	};
+
+	// Measures at a_point (its z is replaced by the water surface), looking along a_heading
+	// (radians, the game's angle Z). a_origin is where the reference scan starts from, the
+	// player or the fishing marker. Main thread only: it raycasts and walks the cell's references.
+	[[nodiscard]] Result MeasureAt(RE::TESObjectREFR* a_origin, const RE::NiPoint3& a_point, float a_heading);
 
 	// Queues a measurement at a_distance units in front of the player. a_log also writes the
 	// result to TidesOfTamriel.log. Ignored while an earlier request is still queued.

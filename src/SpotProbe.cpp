@@ -21,15 +21,49 @@ namespace SpotProbe
 
 		// Model path keywords per feature (lower case). A first guess: the probe shows the
 		// model paths, so this list is refined from what we see in game.
-		constexpr std::array<std::initializer_list<std::string_view>, static_cast<std::size_t>(Feature::kCount)> kKeywords{ {
-			{ "waterfall" },
-			{ "rapids", "foam", "splash", "fxwater", "river" },
-			{ "rock", "boulder", "cliff" },
-			{ "log", "stump", "driftwood", "root", "fallentree" },
-			{ "reed", "lily", "kelp", "cattail", "seaweed" },
-			{ "dock", "pier", "bridge", "mill", "boat", "jetty", "pillar" },
-			{ "fish", "critter" },
-		} };
+		// A flat table: MSVC leaves a constexpr array of initializer_lists with null storage.
+		struct Keyword
+		{
+			std::string_view text;
+			Feature          feature;
+			std::string_view unless{};  // no match when the path also contains this
+		};
+		constexpr std::array kKeywords{
+			Keyword{ "waterfall", Feature::Waterfall },
+			Keyword{ "fallstop", Feature::Waterfall },
+			Keyword{ "rapids", Feature::FlowingWater },
+			Keyword{ "foam", Feature::FlowingWater },
+			Keyword{ "splash", Feature::FlowingWater, "drips" },  // ceiling drips are not current
+			Keyword{ "fxwater", Feature::FlowingWater },
+			Keyword{ "rock", Feature::Rock },
+			Keyword{ "boulder", Feature::Rock },
+			Keyword{ "cliff", Feature::Rock },
+			Keyword{ "\\pillars\\", Feature::Rock },  // cave rock columns
+			Keyword{ "log", Feature::Wood },
+			Keyword{ "stump", Feature::Wood },
+			Keyword{ "driftwood", Feature::Wood },
+			Keyword{ "roots", Feature::Wood },  // not "root": Nirnroot
+			Keyword{ "fallentree", Feature::Wood },
+			Keyword{ "reed", Feature::Plants },
+			Keyword{ "lily", Feature::Plants },
+			Keyword{ "kelp", Feature::Plants },
+			Keyword{ "cattail", Feature::Plants },
+			Keyword{ "seaweed", Feature::Plants },
+			Keyword{ "nirnroot", Feature::Plants },  // grows at the water's edge
+			Keyword{ "dock", Feature::Structure },
+			Keyword{ "pier", Feature::Structure },
+			Keyword{ "bridge", Feature::Structure },
+			Keyword{ "mill", Feature::Structure },
+			Keyword{ "boat", Feature::Structure },
+			Keyword{ "jetty", Feature::Structure },
+			Keyword{ "pillar", Feature::Structure, "\\pillars\\" },
+			Keyword{ "fishbucket", Feature::Fish },         // CC harvestable shoals
+			Keyword{ "critters\\fish", Feature::Fish },
+			Keyword{ "pondfish", Feature::Fish },
+			Keyword{ "critterpondmarker", Feature::Fish },  // pond fish spawners
+			Keyword{ "fishinggear", Feature::FishingSpot },  // CC fishing supplies
+			Keyword{ "fishingeffectmarker", Feature::FishingSpot },
+		};
 
 		std::string Lower(std::string_view a_text)
 		{
@@ -65,7 +99,7 @@ namespace SpotProbe
 
 		// Straight-down Havok ray against line-of-sight collision (ground, statics, not water).
 		// Unverified on VR (see CLAUDE.md).
-		Hit PickDown(float a_x, float a_y, float a_fromZ, float a_toZ)
+		Hit PickDown(float a_x, float a_y, float a_fromZ, float a_toZ, RE::COL_LAYER a_layer = RE::COL_LAYER::kLOS)
 		{
 			const auto tes = RE::TES::GetSingleton();
 			if (!tes) {
@@ -78,7 +112,7 @@ namespace SpotProbe
 			if (const auto filter = RE::bhkCollisionFilter::GetSingleton()) {
 				pick.rayInput.filterInfo.SetSystemGroup(filter->GetNewSystemGroup());
 			}
-			pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kLOS);
+			pick.rayInput.filterInfo.SetCollisionLayer(a_layer);
 			tes->Pick(pick);
 			if (!pick.rayOutput.HasHit()) {
 				return {};
@@ -102,14 +136,29 @@ namespace SpotProbe
 			return text;
 		}
 
-		void ScanRefs(RE::PlayerCharacter* a_player, Result& a_result)
+		// Whether an object stands in the water: outdoors the terrain under it is below the
+		// surface; in caves (no terrain) its origin is below the surface.
+		bool InWater(RE::TESObjectREFR* a_ref, const Result& a_result)
+		{
+			const auto position = a_ref->GetPosition();
+			if (!a_result.interior) {
+				float land = 0.0f;
+				if (RE::TES::GetSingleton()->GetLandHeight(position, land)) {
+					return land < a_result.point.z - 10.0f;
+				}
+			}
+			return position.z < a_result.point.z;
+		}
+
+		void ScanRefs(RE::TESObjectREFR* a_origin, Result& a_result)
 		{
 			a_result.refRadius = kRefRadius;
 			a_result.featureNearest.fill(0.0f);
-			const auto tes = RE::TES::GetSingleton();
-			const float reach = a_result.distance + kRefRadius;
-			tes->ForEachReferenceInRange(a_player, reach, [&](RE::TESObjectREFR* a_ref) {
-				if (!a_ref || a_ref->IsDisabled() || a_ref->IsDeleted() || a_ref == a_player) {
+			const auto  tes = RE::TES::GetSingleton();
+			const auto  player = RE::PlayerCharacter::GetSingleton();
+			const float reach = a_origin->GetPosition().GetDistance(a_result.point) + kRefRadius;
+			tes->ForEachReferenceInRange(a_origin, reach, [&](RE::TESObjectREFR* a_ref) {
+				if (!a_ref || a_ref->IsDisabled() || a_ref->IsDeleted() || a_ref == player) {
 					return RE::BSContainer::ForEachResult::kContinue;
 				}
 				const float distance = a_ref->GetPosition().GetDistance(a_result.point);
@@ -137,11 +186,21 @@ namespace SpotProbe
 				const auto  modelForm = base->As<RE::TESModel>();
 				const char* modelPath = modelForm ? modelForm->GetModel() : nullptr;
 				const auto  model = modelPath ? Lower(modelPath) : std::string{};
-				for (std::size_t i = 0; i < kKeywords.size(); ++i) {
-					const bool match = !model.empty() && std::ranges::any_of(kKeywords[i], [&](std::string_view a_key) { return model.find(a_key) != std::string::npos; });
-					if (!match) {
+				std::array<bool, static_cast<std::size_t>(Feature::kCount)> matched{};
+				if (!model.empty()) {
+					for (const auto& keyword : kKeywords) {
+						if (model.find(keyword.text) != std::string::npos &&
+							(keyword.unless.empty() || model.find(keyword.unless) == std::string::npos)) {
+							matched[static_cast<std::size_t>(keyword.feature)] = true;
+						}
+					}
+				}
+				std::uint32_t mask = 0;
+				for (std::size_t i = 0; i < matched.size(); ++i) {
+					if (!matched[i]) {
 						continue;
 					}
+					mask |= 1u << i;
 					++a_result.featureCounts[i];
 					auto& nearest = a_result.featureNearest[i];
 					if (nearest == 0.0f || distance < nearest) {
@@ -156,6 +215,9 @@ namespace SpotProbe
 						FormLabel(base),
 						modelPath ? modelPath : "",
 						distance,
+						a_ref->GetPosition().z - a_result.point.z,
+						InWater(a_ref, a_result),
+						mask,
 						std::move(features) });
 				}
 				return RE::BSContainer::ForEachResult::kContinue;
@@ -169,85 +231,105 @@ namespace SpotProbe
 
 		Result Measure(float a_distance)
 		{
-			Result result;
 			const auto player = RE::PlayerCharacter::GetSingleton();
-			const auto tes = RE::TES::GetSingleton();
-			if (!player || !tes || !player->GetParentCell()) {
+			if (!player || !player->GetParentCell()) {
+				Result result;
 				result.error = "No player cell yet: load a game first.";
 				return result;
 			}
-
 			const float heading = player->GetAngleZ();
-			result.player = player->GetPosition();
+			const auto  position = player->GetPosition();
+			const RE::NiPoint3 point{ position.x + std::sin(heading) * a_distance, position.y + std::cos(heading) * a_distance, position.z };
+			auto result = MeasureAt(player, point, heading);
 			result.distance = a_distance;
-			result.point = { result.player.x + std::sin(heading) * a_distance,
-				result.player.y + std::cos(heading) * a_distance,
-				result.player.z };
-
-			auto cell = tes->GetCell(result.point);
-			if (!cell) {
-				cell = player->GetParentCell();
-			}
-			result.interior = cell->IsInteriorCell();
-			result.cell = FormLabel(cell);
-			if (const auto location = cell->GetLocation()) {
-				result.location = FormLabel(location);
-			}
-			const auto worldspace = cell->GetRuntimeData().worldSpace;
-			if (worldspace) {
-				result.worldspace = FormLabel(worldspace);
-			}
-
-			// Water surface
-			result.cellWater = cell->GetWaterHeight(result.point, result.cellWaterHeight);
-			result.tesWaterHeight = tes->GetWaterHeight(result.point, cell);
-			const RE::TESWaterForm* water = nullptr;
-			if (const auto extra = cell->extraList.GetByType<RE::ExtraCellWaterType>()) {
-				water = extra->water;
-			}
-			if (!water && worldspace && !result.interior) {
-				water = worldspace->worldWater;
-			}
-			result.waterForm = WaterLabel(water, result.flowmap);
-
-			// Plausible surface: the cell's, else TES's, else the player's feet.
-			float surface = result.player.z;
-			if (result.cellWater && result.cellWaterHeight > -1.0e6f && result.cellWaterHeight < 1.0e6f) {
-				surface = result.cellWaterHeight;
-			} else if (result.tesWaterHeight > -1.0e6f && result.tesWaterHeight < 1.0e6f) {
-				surface = result.tesWaterHeight;
-			}
-			result.point.z = surface;
-
-			// Ground under the point
-			result.land = tes->GetLandHeight(result.point, result.landHeight);
-			if (result.land) {
-				result.depthLand = surface - result.landHeight;
-			}
-			const auto centre = PickDown(result.point.x, result.point.y, surface + 1.0f, surface - 10000.0f);
-			result.pickHit = centre.hit;
-			result.pickHeight = centre.z;
-			result.pickWhat = Describe(centre);
-			if (centre.hit) {
-				result.depthPick = surface - centre.z;
-			}
-
-			// Rings: from a little above the surface, so rocks and banks count as dry.
-			for (const float radius : kRingRadii) {
-				for (int i = 0; i < kRingDirections; ++i) {
-					const float angle = 360.0f * static_cast<float>(i) / kRingDirections;
-					const float a = heading + angle * std::numbers::pi_v<float> / 180.0f;
-					const float x = result.point.x + std::sin(a) * radius;
-					const float y = result.point.y + std::cos(a) * radius;
-					const auto  hit = PickDown(x, y, surface + 200.0f, surface - 4000.0f);
-					result.samples.push_back({ radius, angle, hit.hit, hit.hit ? surface - hit.z : 0.0f });
-				}
-			}
-
-			ScanRefs(player, result);
 			return result;
 		}
 
+		void Log(const Result& a_result);
+	}
+
+	Result MeasureAt(RE::TESObjectREFR* a_origin, const RE::NiPoint3& a_point, float a_heading)
+	{
+		Result result;
+		const auto tes = RE::TES::GetSingleton();
+		if (!a_origin || !tes || !a_origin->GetParentCell()) {
+			result.error = "No cell yet: load a game first.";
+			return result;
+		}
+
+		const float heading = a_heading;
+		result.player = a_origin->GetPosition();
+		result.distance = result.player.GetDistance(a_point);
+		result.point = a_point;
+
+		auto cell = tes->GetCell(result.point);
+		if (!cell) {
+			cell = a_origin->GetParentCell();
+		}
+		result.interior = cell->IsInteriorCell();
+		result.cell = FormLabel(cell);
+		if (const auto location = cell->GetLocation()) {
+			result.location = FormLabel(location);
+		}
+		const auto worldspace = cell->GetRuntimeData().worldSpace;
+		if (worldspace) {
+			result.worldspace = FormLabel(worldspace);
+		}
+
+		// Water surface
+		result.cellWater = cell->GetWaterHeight(result.point, result.cellWaterHeight);
+		result.tesWaterHeight = tes->GetWaterHeight(result.point, cell);
+		const RE::TESWaterForm* water = nullptr;
+		if (const auto extra = cell->extraList.GetByType<RE::ExtraCellWaterType>()) {
+			water = extra->water;
+		}
+		if (!water && worldspace && !result.interior) {
+			water = worldspace->worldWater;
+		}
+		result.waterForm = WaterLabel(water, result.flowmap);
+
+		// Plausible surface: the cell's, else TES's, else the player's feet.
+		float surface = result.player.z;
+		if (result.cellWater && result.cellWaterHeight > -1.0e6f && result.cellWaterHeight < 1.0e6f) {
+			surface = result.cellWaterHeight;
+		} else if (result.tesWaterHeight > -1.0e6f && result.tesWaterHeight < 1.0e6f) {
+			surface = result.tesWaterHeight;
+		}
+		result.point.z = surface;
+
+		// Ground under the point
+		result.land = tes->GetLandHeight(result.point, result.landHeight);
+		if (result.land) {
+			result.depthLand = surface - result.landHeight;
+		}
+		const auto centre = PickDown(result.point.x, result.point.y, surface + 1.0f, surface - 10000.0f);
+		result.pickHit = centre.hit;
+		result.pickHeight = centre.z;
+		result.pickWhat = Describe(centre);
+		if (centre.hit) {
+			result.depthPick = surface - centre.z;
+		}
+		// A miss is not depth 0: Purewater Run has holes in its collision, where every pick
+		// layer finds nothing. Scoring falls back to the rings and water plants.
+
+		// Rings: from a little above the surface, so rocks and banks count as dry.
+		for (const float radius : kRingRadii) {
+			for (int i = 0; i < kRingDirections; ++i) {
+				const float angle = 360.0f * static_cast<float>(i) / kRingDirections;
+				const float a = heading + angle * std::numbers::pi_v<float> / 180.0f;
+				const float x = result.point.x + std::sin(a) * radius;
+				const float y = result.point.y + std::cos(a) * radius;
+				const auto  hit = PickDown(x, y, surface + 200.0f, surface - 4000.0f);
+				result.samples.push_back({ radius, angle, hit.hit, hit.hit ? surface - hit.z : 0.0f });
+			}
+		}
+
+		ScanRefs(a_origin, result);
+		return result;
+	}
+
+	namespace
+	{
 		void Log(const Result& a_result)
 		{
 			if (!a_result.error.empty()) {
@@ -281,7 +363,8 @@ namespace SpotProbe
 			logs::info("  {} refs within {:.0f}, {} water planes;{}", a_result.refsScanned, a_result.refRadius, a_result.waterPlanes,
 				counts.empty() ? " no features"s : counts);
 			for (const auto& ref : a_result.refs) {
-				logs::info("    {:5.0f} {:08X} {} {} [{}]: {}", ref.distance, ref.formID, ref.type, ref.name, ref.model, ref.features);
+				logs::info("    {:5.0f} z{:+5.0f} {} {:08X} {} {} [{}]: {}", ref.distance, ref.height, ref.inWater ? "wet" : "dry",
+					ref.formID, ref.type, ref.name, ref.model, ref.features);
 			}
 		}
 	}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  // Real seconds a cast waits at most; when it runs out the line comes back with
+  // "Fish seem to not be biting at this spot". 0 waits until something bites.
+  "waitLimit": 0,
+
+  // Debug. On during development; off for release.
+  // logCasts:     every factor of every cast in SKSE\TidesOfTamriel.log
+  // papyrusTrace: [TidesOfTamriel] lines from the fishing script in the Papyrus log
+  "logCasts": true,
+  "papyrusTrace": true
+
+  // The in-game menu (SKSE Menu Framework, Mod Control Panel > Tides of Tamriel) saves
+  // changes to settings.user.json next to this file; its values win over these.
+}

@@ -238,21 +238,33 @@ namespace Species
 		return singleton;
 	}
 
-	const Profile* Registry::Find(RE::FormID a_catchData) const
+	const Profile* Table::Find(RE::FormID a_catchData) const
 	{
-		const auto it = byCatchData_.find(a_catchData);
-		return it != byCatchData_.end() ? std::addressof(profiles_[it->second]) : nullptr;
+		const auto it = byCatchData.find(a_catchData);
+		return it != byCatchData.end() ? std::addressof(profiles[it->second]) : nullptr;
+	}
+
+	std::shared_ptr<const Table> Registry::Snapshot() const
+	{
+		std::scoped_lock guard{ lock_ };
+		return table_;
 	}
 
 	void Registry::Load()
 	{
-		profiles_.clear();
-		byCatchData_.clear();
+		auto  table = std::make_shared<Table>();
+		auto& profiles = table->profiles;
+		auto& byCatchData = table->byCatchData;
+		const auto publish = [&]() {
+			std::scoped_lock guard{ lock_ };
+			table_ = std::move(table);
+		};
 
 		const std::filesystem::path directory{ kDirectory };
 		std::error_code             ec;
 		if (!std::filesystem::is_directory(directory, ec)) {
 			logs::error("Species folder {} not found; no fish will bite", kDirectory);
+			publish();
 			return;
 		}
 
@@ -307,21 +319,23 @@ namespace Species
 				}
 
 				const auto formID = profile->catchData->GetFormID();
-				if (const auto existing = byCatchData_.find(formID); existing != byCatchData_.end()) {
-					auto& replaced = profiles_[existing->second];
+				if (const auto existing = byCatchData.find(formID); existing != byCatchData.end()) {
+					auto& replaced = profiles[existing->second];
 					logs::info("{}: {} replaces {} from {}", fileName, name, replaced.name, replaced.sourceFile);
 					replaced = std::move(*profile);
 				} else {
-					byCatchData_.emplace(formID, profiles_.size());
-					profiles_.push_back(std::move(*profile));
+					byCatchData.emplace(formID, profiles.size());
+					profiles.push_back(std::move(*profile));
 				}
 			}
 		}
 
-		logs::info("Loaded {} species from {} file(s)", profiles_.size(), loadedFiles);
-		for (const auto& profile : profiles_) {
+		table->files = loadedFiles;
+		logs::info("Loaded {} species from {} file(s)", profiles.size(), loadedFiles);
+		for (const auto& profile : profiles) {
 			logs::info("  {} [{:08X}] {}{}: {}", profile.name, profile.catchData->GetFormID(),
 				profile.size == Size::Small ? "small" : "large", profile.rare ? ", rare" : "", DescribeHabitat(profile));
 		}
+		publish();
 	}
 }

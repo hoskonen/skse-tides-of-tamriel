@@ -1,4 +1,6 @@
 #include "FishingEnv.h"
+#include "Menu.h"
+#include "Settings.h"
 #include "Species.h"
 
 namespace
@@ -14,8 +16,13 @@ namespace
 	void OnMessage(SKSE::MessagingInterface::Message* a_msg)
 	{
 		switch (a_msg->type) {
+		case SKSE::MessagingInterface::kPostLoad:
+			// Every SKSE plugin is loaded now, so SKSE Menu Framework's exports can be found.
+			Menu::Register();
+			break;
 		case SKSE::MessagingInterface::kDataLoaded:
 			logs::info("Data loaded");
+			Settings::Load();
 			Species::Registry::Get().Load();
 			break;
 		default:

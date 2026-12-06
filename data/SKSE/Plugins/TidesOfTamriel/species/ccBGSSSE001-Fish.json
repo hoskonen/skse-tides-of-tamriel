@@ -39,31 +39,31 @@
       "habitat": { "arctic": 0.375 },
       "light": "dawnDusk"
     },
-    "AsiaticGlassfish": {
+    "Glassfish": {
       "catchData": "ccBGSSSE001-Fish.esm|0x875",
       "size": "small",
       "habitat": { "lakeClear": 0.125, "lakeRain": 0.0275 },
       "light": "dawnDusk"
     },
-    "AtlanticCod": {
+    "Cod": {
       "catchData": "ccBGSSSE001-Fish.esm|0x869",
       "size": "large",
       "habitat": { "arctic": 0.055 },
       "light": "day"
     },
-    "Austrolebias": {
+    "Pearlfish": {
       "catchData": "ccBGSSSE001-Fish.esm|0x85B",
       "size": "small",
       "habitat": { "streamRain": 0.0367, "lakeRain": 0.0275 },
       "light": "dawnDusk"
     },
-    "BucketFish": {
+    "BrookBass": {
       "catchData": "ccBGSSSE001-Fish.esm|0x85C",
       "size": "large",
       "habitat": { "streamClear": 0.125, "streamRain": 0.055, "lakeClear": 0.055 },
       "light": "dawnDusk"
     },
-    "Cabezon": {
+    "ScorpionFish": {
       "catchData": "ccBGSSSE001-Fish.esm|0x86A",
       "size": "large",
       "rare": true,
@@ -76,7 +76,7 @@
       "habitat": { "streamClear": 0.11, "lakeClear": 0.055 },
       "light": "day"
     },
-    "CuckooCatfish": {
+    "Catfish": {
       "catchData": "ccBGSSSE001-Fish.esm|0x85E",
       "size": "large",
       "habitat": { "lakeRain": 0.375 },
@@ -88,7 +88,7 @@
       "habitat": { "lakeClear": 0.0275, "lakeRain": 0.375 },
       "light": "dawnDusk"
     },
-    "Dragonfish": {
+    "Direfish": {
       "catchData": "ccBGSSSE001-Fish.esm|0x85F",
       "size": "large",
       "habitat": { "cave": 0.1875 },
@@ -132,7 +132,7 @@
       "habitat": { "streamClear": 0.015, "streamRain": 0.015 },
       "light": "dawnDusk"
     },
-    "PinnateSpadefish": {
+    "Spadefish": {
       "catchData": "ccBGSSSE001-Fish.esm|0x86C",
       "size": "small",
       "habitat": { "streamClear": 0.0367, "streamRain": 0.1875 },
@@ -168,13 +168,13 @@
       "habitat": { "streamRain": 0.055, "lakeClear": 0.1875, "lakeRain": 0.055 },
       "light": "any"
     },
-    "TripodFish": {
+    "TripodSpiderfish": {
       "catchData": "ccBGSSSE001-Fish.esm|0x86D",
       "size": "large",
       "habitat": { "cave": 0.055 },
       "light": "any"
     },
-    "TunaSalmon": {
+    "Pogfish": {
       "catchData": "ccBGSSSE001-Fish.esm|0x864",
       "size": "large",
       "habitat": { "streamClear": 0.125, "streamRain": 0.1875 },

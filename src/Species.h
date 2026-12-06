@@ -49,20 +49,31 @@ namespace Species
 		[[nodiscard]] float Weight(Habitat a_habitat) const { return habitat[std::to_underlying(a_habitat)]; }
 	};
 
+	// One loaded set of profiles. Never changed after loading: a reload builds a new table.
+	struct Table
+	{
+		std::vector<Profile>                        profiles;
+		std::unordered_map<RE::FormID, std::size_t> byCatchData;
+		std::size_t                                 files{ 0 };
+
+		[[nodiscard]] const Profile* Find(RE::FormID a_catchData) const;
+	};
+
 	class Registry
 	{
 	public:
 		[[nodiscard]] static Registry& Get();
 
 		// Reads every profile file. Call after kDataLoaded, when forms can be resolved.
-		// Calling it again reloads from scratch.
+		// Calling it again reloads from scratch (the debug menu does); readers holding the
+		// old table keep it until they let go.
 		void Load();
 
-		[[nodiscard]] std::span<const Profile> All() const { return profiles_; }
-		[[nodiscard]] const Profile*           Find(RE::FormID a_catchData) const;
+		// The current table; hold the pointer for the whole computation. Never null.
+		[[nodiscard]] std::shared_ptr<const Table> Snapshot() const;
 
 	private:
-		std::vector<Profile>                        profiles_;
-		std::unordered_map<RE::FormID, std::size_t> byCatchData_;
+		mutable std::mutex           lock_;
+		std::shared_ptr<const Table> table_{ std::make_shared<const Table>() };
 	};
 }

@@ -56,6 +56,9 @@ target("TidesOfTamriel")
     add_files("src/**.cpp")
     add_headerfiles("src/**.h")
     add_includedirs("src")
+    -- SKSE Menu Framework API (MIT, vendored from QTR-Modding/SKSE-Menu-Framework-3-Example).
+    -- Header-only: it finds the framework's DLL at run time, so the menu is optional.
+    add_includedirs("extern/SKSEMenuFramework")
     set_pcxxheader("src/pch.h")
 
     on_config(function(target)

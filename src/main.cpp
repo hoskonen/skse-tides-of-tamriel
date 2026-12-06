@@ -1,4 +1,5 @@
 #include "FishingEnv.h"
+#include "Species.h"
 
 namespace
 {
@@ -15,6 +16,7 @@ namespace
 		switch (a_msg->type) {
 		case SKSE::MessagingInterface::kDataLoaded:
 			logs::info("Data loaded");
+			Species::Registry::Get().Load();
 			break;
 		default:
 			break;

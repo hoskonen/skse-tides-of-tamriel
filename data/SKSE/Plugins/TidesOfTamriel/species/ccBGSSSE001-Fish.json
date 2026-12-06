@@ -1,0 +1,190 @@
+{
+  "version": 1,
+  "_about": [
+    "Species profiles for the Creation Club fishing ESM (ccBGSSSE001-Fish.esm).",
+    "habitat: relative bite weight per vanilla catch list (streamClear, streamRain, lakeClear, lakeRain, arctic, cave); missing = does not live there.",
+    "The starting weights reproduce vanilla odds: rarity chance (common 0.75, uncommon 0.22, rare 0.03) x size chance (0.5) / fish in that list.",
+    "light: any, dawnDusk, day, night, or 24 numbers (one per game hour). months: 12 numbers, default 1.0.",
+    "Files load in name order; a later file with the same catchData replaces the profile, so patches can override these."
+  ],
+  "species": {
+    "AbeceanLongfin": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x870",
+      "size": "small",
+      "habitat": { "lakeClear": 0.125, "lakeRain": 0.0275, "arctic": 0.1875 },
+      "light": "dawnDusk"
+    },
+    "Angler": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x865",
+      "size": "large",
+      "rare": true,
+      "habitat": { "arctic": 0.015 },
+      "light": "night"
+    },
+    "AnglerLarvae": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x866",
+      "size": "small",
+      "habitat": { "arctic": 0.1875 },
+      "light": "night"
+    },
+    "ArcticChar": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x867",
+      "size": "large",
+      "habitat": { "arctic": 0.055 },
+      "light": "day"
+    },
+    "ArcticGrayling": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x868",
+      "size": "large",
+      "habitat": { "arctic": 0.375 },
+      "light": "dawnDusk"
+    },
+    "AsiaticGlassfish": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x875",
+      "size": "small",
+      "habitat": { "lakeClear": 0.125, "lakeRain": 0.0275 },
+      "light": "dawnDusk"
+    },
+    "AtlanticCod": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x869",
+      "size": "large",
+      "habitat": { "arctic": 0.055 },
+      "light": "day"
+    },
+    "Austrolebias": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x85B",
+      "size": "small",
+      "habitat": { "streamRain": 0.0367, "lakeRain": 0.0275 },
+      "light": "dawnDusk"
+    },
+    "BucketFish": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x85C",
+      "size": "large",
+      "habitat": { "streamClear": 0.125, "streamRain": 0.055, "lakeClear": 0.055 },
+      "light": "dawnDusk"
+    },
+    "Cabezon": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x86A",
+      "size": "large",
+      "rare": true,
+      "habitat": { "cave": 0.015 },
+      "light": "any"
+    },
+    "Carp": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x85D",
+      "size": "large",
+      "habitat": { "streamClear": 0.11, "lakeClear": 0.055 },
+      "light": "day"
+    },
+    "CuckooCatfish": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x85E",
+      "size": "large",
+      "habitat": { "lakeRain": 0.375 },
+      "light": "night"
+    },
+    "CyrodilicSpadetail": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x871",
+      "size": "small",
+      "habitat": { "lakeClear": 0.0275, "lakeRain": 0.375 },
+      "light": "dawnDusk"
+    },
+    "Dragonfish": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x85F",
+      "size": "large",
+      "habitat": { "cave": 0.1875 },
+      "light": "any"
+    },
+    "FlameAngelfish": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x860",
+      "size": "small",
+      "rare": true,
+      "habitat": { "lakeClear": 0.015, "lakeRain": 0.015 },
+      "light": "day"
+    },
+    "GlassCatfish": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x86B",
+      "size": "large",
+      "habitat": { "cave": 0.1875 },
+      "light": "any"
+    },
+    "Goldfish": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x861",
+      "size": "small",
+      "habitat": { "lakeClear": 0.0275 },
+      "light": "day"
+    },
+    "Histcarp": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x873",
+      "size": "small",
+      "habitat": { "streamClear": 0.0367, "streamRain": 0.0367, "cave": 0.11 },
+      "light": "day"
+    },
+    "JuvenileMudcrab": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x876",
+      "size": "small",
+      "habitat": { "streamClear": 0.0367, "streamRain": 0.0367, "lakeClear": 0.0275, "arctic": 0.11 },
+      "light": "any"
+    },
+    "LyretailAnthias": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x862",
+      "size": "small",
+      "rare": true,
+      "habitat": { "streamClear": 0.015, "streamRain": 0.015 },
+      "light": "dawnDusk"
+    },
+    "PinnateSpadefish": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x86C",
+      "size": "small",
+      "habitat": { "streamClear": 0.0367, "streamRain": 0.1875 },
+      "light": "dawnDusk"
+    },
+    "PygmySunfish": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x863",
+      "size": "small",
+      "habitat": { "lakeRain": 0.0275 },
+      "light": "day"
+    },
+    "RiverBetty": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x872",
+      "size": "small",
+      "habitat": { "streamClear": 0.375, "streamRain": 0.1875 },
+      "light": "dawnDusk"
+    },
+    "Salmon": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x86F",
+      "size": "large",
+      "habitat": { "streamClear": 0.125, "streamRain": 0.1875, "lakeClear": 0.1875, "lakeRain": 0.055 },
+      "light": "dawnDusk"
+    },
+    "SilversidePerch": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x852",
+      "size": "small",
+      "habitat": { "lakeClear": 0.1525, "cave": 0.375 },
+      "light": "dawnDusk"
+    },
+    "Slaughterfish": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x874",
+      "size": "large",
+      "habitat": { "streamRain": 0.055, "lakeClear": 0.1875, "lakeRain": 0.055 },
+      "light": "any"
+    },
+    "TripodFish": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x86D",
+      "size": "large",
+      "habitat": { "cave": 0.055 },
+      "light": "any"
+    },
+    "TunaSalmon": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x864",
+      "size": "large",
+      "habitat": { "streamClear": 0.125, "streamRain": 0.1875 },
+      "light": "dawnDusk"
+    },
+    "VampireFish": {
+      "catchData": "ccBGSSSE001-Fish.esm|0x86E",
+      "size": "large",
+      "habitat": { "cave": 0.055 },
+      "light": "night"
+    }
+  }
+}

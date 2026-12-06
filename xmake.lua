@@ -15,6 +15,9 @@ set_warnings("allextra")
 add_rules("mode.debug", "mode.releasedbg")
 add_rules("plugin.vsxmake.autoupdate")
 
+-- JSON for species profiles. Our own package: CommonLib's rex_json option stays off.
+add_requires("nlohmann_json v3.12.0")
+
 -- After every build the plugin is installed into the MO2 mod folder below
 -- (<deploy_dir>/SKSE/Plugins). Override with --deploy_dir=..., or disable with
 -- --deploy=n to install into build/deploy instead.
@@ -44,6 +47,10 @@ target("TidesOfTamriel")
     })
 
     add_options("deploy", "deploy_dir")
+    add_packages("nlohmann_json")
+
+    -- ship the mod's data files (species profiles) with the DLL
+    add_installfiles("data/(SKSE/**.json)")
 
     -- add src files
     add_files("src/**.cpp")

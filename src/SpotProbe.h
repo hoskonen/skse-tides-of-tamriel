@@ -74,6 +74,8 @@ namespace SpotProbe
 		std::string pickWhat;  // collision layer and reference the ray hit
 		float       depthLand{ 0.0f };
 		float       depthPick{ 0.0f };
+		bool        dry{ false };      // the point itself is on dry ground (by the ray, else the land)
+		bool        partial{ false };  // stopped after the centre: dry, rings and references skipped
 
 		// Rings of depth samples around the point
 		std::vector<Sample> samples;
@@ -84,13 +86,17 @@ namespace SpotProbe
 		std::array<std::uint32_t, static_cast<std::size_t>(Feature::kCount)> featureCounts{};
 		std::array<float, static_cast<std::size_t>(Feature::kCount)>         featureNearest{};  // 0 = none
 		std::uint32_t                                                         waterPlanes{ 0 };
-		std::vector<Ref>                                                      refs;  // matched ones, nearest first
+		std::vector<Ref>                                                      refs;  // every matched one, nearest first (the menu shows the first kMaxShown)
 	};
 
 	// Measures at a_point (its z is replaced by the water surface), looking along a_heading
 	// (radians, the game's angle Z). a_origin is where the reference scan starts from, the
 	// player or the fishing marker. Main thread only: it raycasts and walks the cell's references.
-	[[nodiscard]] Result MeasureAt(RE::TESObjectREFR* a_origin, const RE::NiPoint3& a_point, float a_heading);
+	// a_stopIfDry: when the point is on dry ground, return after the centre ray (partial).
+	[[nodiscard]] Result MeasureAt(RE::TESObjectREFR* a_origin, const RE::NiPoint3& a_point, float a_heading, bool a_stopIfDry = false);
+
+	// References kept in a menu or log probe result.
+	inline constexpr std::size_t kMaxShown = 60;
 
 	// Queues a measurement at a_distance units in front of the player. a_log also writes the
 	// result to TidesOfTamriel.log. Ignored while an earlier request is still queued.

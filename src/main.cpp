@@ -1,8 +1,10 @@
+#include "Cosave.h"
 #include "FishingEnv.h"
 #include "Menu.h"
 #include "Settings.h"
 #include "Species.h"
-#include "Stock.h"
+#include "Spot.h"
+#include "Weather.h"
 
 namespace
 {
@@ -25,6 +27,12 @@ namespace
 			logs::info("Data loaded");
 			Settings::Load();
 			Species::Registry::Get().Load();
+			Weather::Start();
+			break;
+		case SKSE::MessagingInterface::kPreLoadGame:
+		case SKSE::MessagingInterface::kNewGame:
+			// Fish, shoals and disabled objects differ between saves: measure spots afresh.
+			Spot::Clear();
 			break;
 		default:
 			break;
@@ -45,7 +53,7 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 		return false;
 	}
 
-	Stock::Install();
+	Cosave::Install();
 
 	if (!SKSE::GetMessagingInterface()->RegisterListener(OnMessage)) {
 		logs::error("Messaging listener registration failed");

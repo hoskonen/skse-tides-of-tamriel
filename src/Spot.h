@@ -8,14 +8,13 @@
 //              clamped to 0.3-2.0
 //   richness = hidden, fixed per place, 0.6-1.5 from a noise field over the world
 //
-// Features are measured once per 512-unit square (about 7 m) and kept for the session, so a
-// place scores the same however the cast lands. Measuring raycasts and walks the cell's
-// references, which belongs on the main thread: Prepare() queues it when fishing starts, and
-// the cast, which runs on a Papyrus thread, reads the result. A cast that comes before its
-// measurement counts as an average spot and queues one for the next cast.
+// Features are measured where the line lands (640 units in front of the player) and kept per
+// 512-unit landing square (about 7 m) until the next game load. Measuring raycasts and walks the
+// cell's references, on the main thread: Prepare() queues a measurement when fishing starts, and
+// ForCast() (StartCast runs at the frame's sync point) measures itself if nothing is cached.
 //
 // First pass: one quality for every species. Species depth bands and liking for current come
-// with the tuning pass; conditions (hour, weather) per feature come with M3.
+// with the tuning pass; features matched to conditions (hour, weather) come later.
 namespace Spot
 {
 	struct Score
@@ -47,19 +46,21 @@ namespace Spot
 		float quality{ 1.0f };
 		float richness{ 1.0f };
 		float total{ 1.0f };  // quality x richness: the multiplier on every fish's rate
+
+		float measureMs{ 0.0f };  // how long the measurement took, for the log
 	};
 
-	// Queues a measurement of a_spot (the fishing supplies) on the main thread. Any thread.
+	// Queues a measurement from a_spot's fishing marker (a_spot is the fishing supplies). Any
+	// thread: the game is only read inside the queued task.
 	void Prepare(RE::TESObjectREFR* a_spot);
 
-	// The score for a cast at a_spot. Any thread. Neutral, and queues a measurement, if the
-	// spot has not been measured where it stands now.
+	// The score for a cast at a_spot, measured from where the player stands. Main thread (or the
+	// frame's sync point): measures there and then if nothing is cached. Neutral if it cannot.
 	[[nodiscard]] Score ForCast(RE::TESObjectREFR* a_spot);
 
-	// Debug, for the cast distance: 3, 6 and 10 s after a cast, logs the parts of the player's
-	// 3D (the rod, drawn by Immersive Equipment Displays, with its line) that reach farthest out,
-	// and how far ahead of the player they are. Any thread.
-	void TraceLine();
+	// Forgets every measurement: on game load, since fish, shoals and disabled objects differ
+	// between saves.
+	void Clear();
 
 	// The spot fished most recently (measured or cast at), for the menu. spot 0 = none yet.
 	struct Current

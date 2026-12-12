@@ -47,19 +47,22 @@ namespace Menu
 			}
 
 			ImGui::SeparatorText("Waiting for a bite");
-			ImGui::SliderFloat("Wait limit##TidesOfTamriel", &editing.waitLimit, 0.0f, 300.0f,
+			bool changed = ImGui::SliderFloat("Wait limit##TidesOfTamriel", &editing.waitLimit, 0.0f, 900.0f,
 				editing.waitLimit > 0.0f ? "%.0f s" : "no limit");
 			ImGui::SetItemTooltip("Real seconds a cast waits at most. When it runs out the line comes back with\n"
 								  "\"Fish seem to not be biting at this spot\". 0 waits until something bites.");
 
 			ImGui::SeparatorText("Debug");
-			ImGui::Checkbox("Log every cast##TidesOfTamriel", &editing.logCasts);
+			changed |= ImGui::Checkbox("Log every cast##TidesOfTamriel", &editing.logCasts);
 			ImGui::SetItemTooltip("Every factor of every cast in SKSE\\TidesOfTamriel.log.");
-			ImGui::Checkbox("Papyrus trace##TidesOfTamriel", &editing.papyrusTrace);
+			changed |= ImGui::Checkbox("Papyrus trace##TidesOfTamriel", &editing.papyrusTrace);
 			ImGui::SetItemTooltip("[TidesOfTamriel] lines from the fishing script in the Papyrus log.");
 
-			// Changes apply at once; Save keeps them for the next game.
-			Settings::Set(editing);
+			// Changes apply at once; Save keeps them for the next game. Only on a change, so a
+			// value Papyrus set while the menu is open is not written over.
+			if (changed) {
+				Settings::Set(editing);
+			}
 
 			ImGui::Spacing();
 			if (ImGui::Button("Save##TidesOfTamriel")) {
@@ -100,6 +103,9 @@ namespace Menu
 			Label(report.conditions);
 			for (const auto& line : report.spotLines) {
 				Label(std::format("Spot: {}", line));
+			}
+			for (const auto& line : report.weatherLines) {
+				Label(std::format("Weather: {}", line));
 			}
 			Label(std::format("Total {:.4f} bites/s: mean wait {:.1f} s, limit {}", report.total,
 				report.total > 0.0f ? 1.0f / report.total : 0.0f,

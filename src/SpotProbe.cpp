@@ -17,7 +17,6 @@ namespace SpotProbe
 		constexpr std::array kRingRadii{ 256.0f, 512.0f, 1024.0f, 2048.0f };
 		constexpr int        kRingDirections = 8;
 		constexpr float      kRefRadius = 1500.0f;
-		constexpr std::size_t kMaxRefs = 60;
 
 		// Model path keywords per feature (lower case). A first guess: the probe shows the
 		// model paths, so this list is refined from what we see in game.
@@ -223,10 +222,9 @@ namespace SpotProbe
 				return RE::BSContainer::ForEachResult::kContinue;
 			});
 
+			// All of them: spot scoring counts features out to 1000 units, and a rocky bank can
+			// hold more than a screenful of rocks nearer than that.
 			std::ranges::sort(a_result.refs, {}, &Ref::distance);
-			if (a_result.refs.size() > kMaxRefs) {
-				a_result.refs.resize(kMaxRefs);
-			}
 		}
 
 		Result Measure(float a_distance)
@@ -248,7 +246,7 @@ namespace SpotProbe
 		void Log(const Result& a_result);
 	}
 
-	Result MeasureAt(RE::TESObjectREFR* a_origin, const RE::NiPoint3& a_point, float a_heading)
+	Result MeasureAt(RE::TESObjectREFR* a_origin, const RE::NiPoint3& a_point, float a_heading, bool a_stopIfDry)
 	{
 		Result result;
 		const auto tes = RE::TES::GetSingleton();
@@ -311,6 +309,11 @@ namespace SpotProbe
 		}
 		// A miss is not depth 0: Purewater Run has holes in its collision, where every pick
 		// layer finds nothing. Scoring falls back to the rings and water plants.
+		result.dry = result.pickHit ? result.depthPick <= 0.0f : (result.land && result.depthLand <= 0.0f);
+		if (a_stopIfDry && result.dry) {
+			result.partial = true;
+			return result;
+		}
 
 		// Rings: from a little above the surface, so rocks and banks count as dry.
 		for (const float radius : kRingRadii) {
@@ -381,6 +384,9 @@ namespace SpotProbe
 		}
 		tasks->AddTask([a_distance, a_log]() {
 			auto result = Measure(a_distance);
+			if (result.refs.size() > kMaxShown) {
+				result.refs.resize(kMaxShown);
+			}
 			{
 				std::scoped_lock guard{ lock };
 				result.number = ++counter;

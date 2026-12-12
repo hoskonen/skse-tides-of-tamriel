@@ -55,6 +55,7 @@ namespace FishingEnv
 		}
 
 		// A fish was landed (a_landed) or got away at this spot: lowers the area's stock.
+		// Not callable from tasklets: it reads where the player stands, on the main thread.
 		void ReportCatch(RE::StaticFunctionTag*, RE::TESObjectREFR* a_spot, bool a_landed)
 		{
 			Stock::Catch(a_spot, a_landed);
@@ -94,7 +95,7 @@ namespace FishingEnv
 		a_vm->RegisterFunction("GetCastCatch"sv, ScriptName, GetCastCatch, true);
 		a_vm->RegisterFunction("IsCastRare"sv, ScriptName, IsCastRare, true);
 		a_vm->RegisterFunction("GetCastHint"sv, ScriptName, GetCastHint, true);
-		a_vm->RegisterFunction("ReportCatch"sv, ScriptName, ReportCatch, true);
+		a_vm->RegisterFunction("ReportCatch"sv, ScriptName, ReportCatch);
 		a_vm->RegisterFunction("GetWaitLimit"sv, ScriptName, GetWaitLimit, true);
 		a_vm->RegisterFunction("SetWaitLimit"sv, ScriptName, SetWaitLimit, true);
 		a_vm->RegisterFunction("IsPapyrusTrace"sv, ScriptName, IsPapyrusTrace, true);

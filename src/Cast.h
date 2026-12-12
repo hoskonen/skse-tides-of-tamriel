@@ -3,7 +3,7 @@
 // One fishing cast: every species' bite rate under the current conditions, then a random
 // wait and catch drawn from them.
 //
-//   rate_s = base x habitat weight x stock x drift x spot x light(hour) x month x rod
+//   rate_s = base x habitat weight x stock x drift x spot x weather x moon x light(hour) x month x rod
 //   wait   = -ln(U) / sum(rate_s)        (real seconds)
 //
 // Rates are per real second, so a cast feels the same at any timescale. Junk has its own
@@ -32,7 +32,7 @@ namespace Cast
 
 	struct Input
 	{
-		RE::TESObjectREFR* spot{ nullptr };    // for the log only, for now
+		RE::TESObjectREFR* spot{ nullptr };    // the fishing supplies: hand-placed check, log
 		std::int32_t       biome{ 0 };         // Biome
 		bool               raining{ false };   // the vanilla script's GetInRain()
 		std::int32_t       rod{ 0 };           // Rod
@@ -62,10 +62,12 @@ namespace Cast
 
 		std::uint32_t      number{ 0 };  // 0 = no cast yet this session
 		RE::FormID         spot{ 0 };
-		std::string        conditions;  // "stream clear, hour 8.3, month 7, rod Imperial, population 8 (stock x1.50)"
+		std::string        conditions;  // "stream clear, hour 9.5, month 7, rod Imperial, stock 0.85 x drift 0.84 = x0.71 ..."
 		float              total{ 0.0f };
 		float              spotFactor{ 1.0f };  // Spot::Score::total, on every fish's rate
 		std::vector<std::string> spotLines;     // Spot::Describe
+		float              weatherFactor{ 1.0f };  // Weather::Reading::total (W x M), on every fish's rate
+		std::vector<std::string> weatherLines;  // Weather::Describe
 		std::string        hint;  // what a long wait means, in words; shown after a minute without a bite
 		float              waitLimit{ 0.0f };
 		std::vector<Entry> entries;

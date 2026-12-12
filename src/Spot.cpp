@@ -3,12 +3,15 @@
 #include "Settings.h"
 #include "SpotProbe.h"
 
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <chrono>
 #include <cmath>
 #include <map>
-#include <chrono>
 #include <mutex>
-#include <thread>
-#include <unordered_map>
+#include <optional>
+#include <set>
 #include <unordered_set>
 
 namespace Spot
@@ -17,11 +20,11 @@ namespace Spot
 	{
 		using SpotProbe::Feature;
 
-		// Where the line lands: this far in front of the fishing marker, in the direction the
-		// marker faces. Measured in game (line trace, Riverwood, Immersive Fishing's cast): the
-		// line ends 617-632 units ahead. When that point is dry (a narrow stream's far bank), the
-		// next shorter distance is tried.
-		constexpr std::array kCastDistances{ 620.0f, 500.0f, 400.0f, 300.0f, 200.0f };
+		// Where the line lands: this far in front of the player, in the direction they face.
+		// Measured in game (line trace, Immersive Fishing's cast): the ripples sit 617-651 units
+		// ahead. When that point is dry (a narrow stream's far bank), the next shorter distance is
+		// tried.
+		constexpr std::array kCastDistances{ 640.0f, 500.0f, 400.0f, 300.0f, 200.0f };
 
 		constexpr float kSquare = 512.0f;            // features are cached per square
 		constexpr float kCurrentRadius = 600.0f;
@@ -49,23 +52,12 @@ namespace Spot
 			auto operator<=>(const Key&) const = default;
 		};
 
-		struct Placed
-		{
-			RE::NiPoint3 position;  // where the spot stood when it was measured
-			Score        score;
-		};
-
-		std::mutex                               lock;
-		std::map<Key, Score>                     squares;  // measured features per square, this session
-		std::unordered_map<RE::FormID, Placed>   spots;    // last measurement per fishing spot
-		std::unordered_set<RE::FormID>           queued;
-		Current                                  latest;
-
-		bool SameSpot(const RE::NiPoint3& a_left, const RE::NiPoint3& a_right)
-		{
-			return a_left.GetDistance(a_right) < 16.0f;
-		}
-
+		// Measurements, keyed by the square where the line lands (the first cast distance),
+		// for the session. The stored score has no hand-placed bonus: that belongs to the spot.
+		std::mutex           lock;
+		std::map<Key, Score> results;
+		std::set<Key>        queued;
+		Current              latest;
 		// ---- hidden richness ----
 
 		std::uint64_t Mix(std::uint64_t a_value)
@@ -260,105 +252,110 @@ namespace Spot
 			return score;
 		}
 
+		// One of the fishing ESM's own spots, fished from where the ESM placed it. Fish Anywhere
+		// reuses the ESM's supplies for its own spots and moves their fishing marker (and with it
+		// the player) to wherever the player fishes, while the supplies stay put: so the test is
+		// whether the player stands at the marker's original place.
 		bool IsHandPlaced(RE::TESObjectREFR* a_spot)
 		{
-			const auto file = a_spot->GetFile(0);
+			const auto file = a_spot ? a_spot->GetFile(0) : nullptr;
 			if (!file || _stricmp(file->GetFilename().data(), "ccBGSSSE001-Fish.esm") != 0) {
 				return false;
 			}
-			// Fish Anywhere also moves the ESM's own supplies to wherever the player fishes: only
-			// one still standing where the ESM placed it is a hand-placed spot.
+			const auto marker = a_spot->GetLinkedRef(nullptr);
+			const auto player = RE::PlayerCharacter::GetSingleton();
+			if (!marker || !player) {
+				return false;
+			}
 			RE::NiPoint3 editorPosition;
 			RE::NiPoint3 editorRotation;
 			RE::TESForm* editorSpace = nullptr;
-			if (!a_spot->GetEditorLocation(editorPosition, editorRotation, editorSpace, nullptr)) {
+			if (!marker->GetEditorLocation(editorPosition, editorRotation, editorSpace, nullptr)) {
 				return false;
 			}
-			return editorPosition.GetDistance(a_spot->GetPosition()) < 200.0f;
+			return editorPosition.GetDistance(player->GetPosition()) < 300.0f;
 		}
 
-		// Main thread.
-		void Measure(RE::ObjectRefHandle a_handle)
+		struct Pose
 		{
-			const auto spot = a_handle.get();
-			const auto release = [&]() {
-				if (spot) {
-					std::scoped_lock guard{ lock };
-					queued.erase(spot->GetFormID());
-				}
-			};
-			if (!spot || !spot->GetParentCell()) {
-				release();
-				return;
-			}
+			RE::FormID   space{ 0 };  // worldspace, or the interior cell
+			RE::NiPoint3 from;
+			float        heading{ 0.0f };
+		};
 
-			const auto marker = spot->GetLinkedRef(nullptr);
-			const auto origin = marker ? marker : spot.get();
-			const auto from = origin->GetPosition();
-			const auto heading = origin->GetAngleZ();
-			const auto cell = origin->GetParentCell();
+		std::optional<Pose> PoseOf(RE::TESObjectREFR* a_ref)
+		{
+			const auto cell = a_ref ? a_ref->GetParentCell() : nullptr;
+			if (!cell) {
+				return std::nullopt;
+			}
 			const auto worldspace = cell->IsInteriorCell() ? nullptr : cell->GetRuntimeData().worldSpace;
-			const auto space = worldspace ? worldspace->GetFormID() : cell->GetFormID();
+			return Pose{ worldspace ? worldspace->GetFormID() : cell->GetFormID(), a_ref->GetPosition(), a_ref->GetAngleZ() };
+		}
 
-			// Where the line lands: fixed distances ahead of the marker.
-			struct Candidate
-			{
-				RE::NiPoint3 point;
-				std::string  anchor;
-			};
-			std::vector<Candidate> candidates;
-			for (const float distance : kCastDistances) {
-				candidates.push_back({ { from.x + std::sin(heading) * distance, from.y + std::cos(heading) * distance, from.z },
-					std::format("{:.0f} ahead of the marker", distance) });
+		RE::NiPoint3 Ahead(const Pose& a_pose, float a_distance)
+		{
+			return { a_pose.from.x + std::sin(a_pose.heading) * a_distance, a_pose.from.y + std::cos(a_pose.heading) * a_distance,
+				a_pose.from.z };
+		}
+
+		Key KeyAt(RE::FormID a_space, const RE::NiPoint3& a_point)
+		{
+			return { a_space, static_cast<std::int32_t>(std::floor(a_point.x / kSquare)),
+				static_cast<std::int32_t>(std::floor(a_point.y / kSquare)) };
+		}
+
+		// The square the line lands in, seen from a_pose: the result's key.
+		Key LandingKey(const Pose& a_pose)
+		{
+			return KeyAt(a_pose.space, Ahead(a_pose, kCastDistances.front()));
+		}
+
+		// Main thread (or the frame's sync point, where StartCast runs). Measures where a cast
+		// from a_origin's position and facing lands, stores it under its landing square.
+		std::optional<Score> MeasureFrom(RE::TESObjectREFR* a_origin)
+		{
+			const auto pose = PoseOf(a_origin);
+			if (!pose) {
+				return std::nullopt;
 			}
+			const auto landing = LandingKey(*pose);
 
-			Score score;
-			bool  found = false;
-			for (std::size_t i = 0; i < candidates.size(); ++i) {
-				const auto& point = candidates[i].point;
-				const Key key{ space, static_cast<std::int32_t>(std::floor(point.x / kSquare)),
-					static_cast<std::int32_t>(std::floor(point.y / kSquare)) };
-				{
-					std::scoped_lock guard{ lock };
-					if (const auto it = squares.find(key); it != squares.end()) {
-						score = it->second;
-						found = true;
-						break;
-					}
-				}
-				const auto probe = SpotProbe::MeasureAt(origin, point, heading);
+			// Where the line lands; when that point is dry (a narrow stream's far bank), shorter.
+			// A dry point costs one ray: the rings and the reference scan run only where it lands.
+			const auto           started = std::chrono::steady_clock::now();
+			std::optional<Score> score;
+			for (std::size_t i = 0; i < kCastDistances.size(); ++i) {
+				const bool last = i + 1 == kCastDistances.size();
+				const auto point = Ahead(*pose, kCastDistances[i]);
+				const auto probe = SpotProbe::MeasureAt(a_origin, point, pose->heading, !last);
 				if (!probe.error.empty()) {
 					break;
 				}
-				const bool dry = probe.pickHit ? probe.depthPick <= 0.0f : (probe.land && probe.depthLand <= 0.0f);
-				if (dry && i + 1 < candidates.size()) {
+				if (probe.partial) {
 					continue;
 				}
-				score = Compute(probe, space, key, candidates[i].anchor);
-				{
-					std::scoped_lock guard{ lock };
-					squares[key] = score;
-				}
-				found = true;
+				score = Compute(probe, pose->space, KeyAt(pose->space, point), std::format("{:.0f} ahead", kCastDistances[i]));
 				break;
 			}
-			if (!found) {
-				release();
-				return;
+			if (score) {
+				score->measureMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
 			}
 
-			score.handPlaced = IsHandPlaced(spot.get());
-			Finish(score);
-			{
-				std::scoped_lock guard{ lock };
-				spots[spot->GetFormID()] = { spot->GetPosition(), score };
-				latest = { spot->GetFormID(), score };
+			std::scoped_lock guard{ lock };
+			queued.erase(landing);
+			if (score) {
+				results[landing] = *score;
 			}
-			release();
+			return score;
+		}
 
+		void LogMeasured(Score a_score)
+		{
 			if (Settings::Get().logCasts) {
-				logs::info("Spot {:08X} measured:", spot->GetFormID());
-				for (const auto& line : Describe(score)) {
+				Finish(a_score);
+				logs::info("Spot measured in {:.1f} ms (before the hand-placed bonus):", a_score.measureMs);
+				for (const auto& line : Describe(a_score)) {
 					logs::info("  {}", line);
 				}
 			}
@@ -367,102 +364,76 @@ namespace Spot
 
 	void Prepare(RE::TESObjectREFR* a_spot)
 	{
-		if (!a_spot) {
-			return;
-		}
-		{
-			std::scoped_lock guard{ lock };
-			const auto it = spots.find(a_spot->GetFormID());
-			if (it != spots.end() && SameSpot(it->second.position, a_spot->GetPosition())) {
-				return;
-			}
-			if (!queued.insert(a_spot->GetFormID()).second) {
-				return;
-			}
-		}
+		// Called from a Papyrus thread: everything that touches the game waits for the task.
 		const auto tasks = SKSE::GetTaskInterface();
-		if (!tasks) {
-			std::scoped_lock guard{ lock };
-			queued.erase(a_spot->GetFormID());
+		if (!a_spot || !tasks) {
 			return;
 		}
-		tasks->AddTask([handle = a_spot->CreateRefHandle()]() { Measure(handle); });
+		tasks->AddTask([id = a_spot->GetFormID()]() {
+			// The script moves the player onto the spot's fishing marker before the cast,
+			// facing the way it faces: measure from there ahead of time.
+			const auto spot = RE::TESForm::LookupByID<RE::TESObjectREFR>(id);
+			const auto marker = spot ? spot->GetLinkedRef(nullptr) : nullptr;
+			const auto origin = marker ? marker : spot;
+			const auto pose = PoseOf(origin);
+			if (!pose) {
+				return;
+			}
+			const auto landing = LandingKey(*pose);
+			{
+				std::scoped_lock guard{ lock };
+				if (results.contains(landing) || !queued.insert(landing).second) {
+					return;
+				}
+			}
+			if (const auto score = MeasureFrom(origin)) {
+				LogMeasured(*score);
+			}
+		});
+	}
+
+	void Clear()
+	{
+		std::scoped_lock guard{ lock };
+		results.clear();
+		queued.clear();
+		latest = {};
 	}
 
 	Score ForCast(RE::TESObjectREFR* a_spot)
 	{
-		if (!a_spot) {
+		// Measured from where the player stands now: Fish Anywhere moves the fishing marker
+		// (and with it the player) while the spot's supplies stay put. StartCast is registered
+		// without callableFromTasklets, so it runs at the frame's sync point with the SKSE
+		// task queue (the log shows both on the same threads): measuring here is safe.
+		const auto player = RE::PlayerCharacter::GetSingleton();
+		const auto pose = PoseOf(player);
+		if (!pose) {
 			return {};
 		}
+		std::optional<Score> score;
 		{
 			std::scoped_lock guard{ lock };
-			const auto it = spots.find(a_spot->GetFormID());
-			if (it != spots.end() && SameSpot(it->second.position, a_spot->GetPosition())) {
-				latest = { a_spot->GetFormID(), it->second.score };
-				return it->second.score;
+			if (const auto it = results.find(LandingKey(*pose)); it != results.end()) {
+				score = it->second;
 			}
 		}
-		Prepare(a_spot);
-		return {};
-	}
-
-	namespace
-	{
-		// Main thread. Logs the 3D nodes that reach farthest from the player.
-		void SampleLine(int a_seconds)
+		if (!score) {
+			score = MeasureFrom(player);
+			if (score) {
+				LogMeasured(*score);
+			}
+		}
+		if (!score) {
+			return {};
+		}
+		score->handPlaced = IsHandPlaced(a_spot);
+		Finish(*score);
 		{
-			const auto player = RE::PlayerCharacter::GetSingleton();
-			const auto root = player ? player->Get3D(false) : nullptr;
-			if (!root) {
-				return;
-			}
-			const auto  from = player->GetPosition();
-			const float heading = player->GetAngleZ();
-			struct Node
-			{
-				std::string  name;
-				RE::NiPoint3 at;
-				float        distance;
-				float        ahead;
-			};
-			std::vector<Node> nodes;
-			RE::BSVisit::TraverseScenegraphObjects(root, [&](RE::NiAVObject* a_object) {
-				const auto  at = a_object->world.translate;
-				const float dx = at.x - from.x;
-				const float dy = at.y - from.y;
-				const float distance = std::hypot(dx, dy);
-				if (distance > 100.0f) {
-					nodes.push_back({ a_object->name.empty() ? "(unnamed)"s : std::string{ a_object->name.c_str() }, at, distance,
-						dx * std::sin(heading) + dy * std::cos(heading) });
-				}
-				return RE::BSVisit::BSVisitControl::kContinue;
-			});
-			std::ranges::sort(nodes, std::ranges::greater{}, &Node::distance);
-			if (nodes.empty()) {
-				logs::info("Line trace +{} s: nothing in the player's 3D reaches past 100 units", a_seconds);
-				return;
-			}
-			logs::info("Line trace +{} s: player at ({:.0f}, {:.0f}, {:.0f}), farthest parts:", a_seconds, from.x, from.y, from.z);
-			for (std::size_t i = 0; i < (std::min)(nodes.size(), std::size_t{ 6 }); ++i) {
-				const auto& node = nodes[i];
-				logs::info("    {:4.0f} away, {:4.0f} ahead, z {:+5.0f}: {} at ({:.0f}, {:.0f})", node.distance, node.ahead,
-					node.at.z - from.z, node.name, node.at.x, node.at.y);
-			}
+			std::scoped_lock guard{ lock };
+			latest = { a_spot ? a_spot->GetFormID() : 0, *score };
 		}
-	}
-
-	void TraceLine()
-	{
-		std::thread([]() {
-			int elapsed = 0;
-			for (const int at : { 3, 6, 10 }) {
-				std::this_thread::sleep_for(std::chrono::seconds(at - elapsed));
-				elapsed = at;
-				if (const auto tasks = SKSE::GetTaskInterface()) {
-					tasks->AddTask([at]() { SampleLine(at); });
-				}
-			}
-		}).detach();
+		return *score;
 	}
 
 	Current Latest()

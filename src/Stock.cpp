@@ -20,10 +20,7 @@ namespace Stock
 		constexpr float kDriftMax = 1.2f;
 		constexpr std::uint64_t kDriftSeed = 0x6472696674ull;  // "drift"; the shared-world seed
 
-		// Co-save: one unique ID for the whole plugin, one record type per kind of data.
-		constexpr std::uint32_t kUniqueID = 'TIDE';
-		constexpr std::uint32_t kStockRecord = 'STCK';
-		constexpr std::uint32_t kStockVersion = 1;
+		constexpr std::uint32_t kStockVersion = 1;  // co-save record Stock::kRecord
 
 		struct Entry
 		{
@@ -79,12 +76,16 @@ namespace Stock
 			return kDriftMin + (kDriftMax - kDriftMin) * v;
 		}
 
+		// The area is where the player fishes, not where the supplies stand: Fish Anywhere reuses
+		// one fishing ESM supplies ref for every place and only moves its marker and the player.
 		std::optional<Area> AreaOf(RE::TESObjectREFR* a_spot)
 		{
-			if (!a_spot) {
+			const auto player = RE::PlayerCharacter::GetSingleton();
+			const auto where = player && player->GetParentCell() ? static_cast<RE::TESObjectREFR*>(player) : a_spot;
+			if (!where) {
 				return std::nullopt;
 			}
-			const auto cell = a_spot->GetParentCell();
+			const auto cell = where->GetParentCell();
 			if (!cell) {
 				return std::nullopt;
 			}
@@ -95,14 +96,14 @@ namespace Stock
 			if (!worldspace) {
 				return std::nullopt;
 			}
-			const auto position = a_spot->GetPosition();
+			const auto position = where->GetPosition();
 			return Area{ worldspace->GetFormID(), static_cast<std::int32_t>(std::floor(position.x / kAreaSize)),
 				static_cast<std::int32_t>(std::floor(position.y / kAreaSize)) };
 		}
 
 		// ---- co-save ----
 
-		void OnSave(SKSE::SerializationInterface* a_intfc)
+		void SaveAreas(SKSE::SerializationInterface* a_intfc)
 		{
 			std::scoped_lock guard{ lock };
 			const float now = DaysPassed();
@@ -111,7 +112,7 @@ namespace Stock
 				it->second = { Regrown(it->second, now), now };
 				it = it->second.stock >= kFullStock ? areas.erase(it) : std::next(it);
 			}
-			if (!a_intfc->OpenRecord(kStockRecord, kStockVersion)) {
+			if (!a_intfc->OpenRecord(kRecord, kStockVersion)) {
 				logs::error("Co-save: could not open the stock record");
 				return;
 			}
@@ -158,32 +159,6 @@ namespace Stock
 				++kept;
 			}
 			logs::info("Co-save: loaded stock for {} depleted area(s)", kept);
-		}
-
-		void OnLoad(SKSE::SerializationInterface* a_intfc)
-		{
-			std::scoped_lock guard{ lock };
-			areas.clear();
-			std::uint32_t type = 0;
-			std::uint32_t version = 0;
-			std::uint32_t length = 0;
-			while (a_intfc->GetNextRecordInfo(type, version, length)) {
-				switch (type) {
-				case kStockRecord:
-					ReadStock(a_intfc, version);
-					break;
-				default:
-					// A record from a newer version of the plugin: skip it.
-					logs::warn("Co-save: unknown record {:08X}, skipped", type);
-					break;
-				}
-			}
-		}
-
-		void OnRevert(SKSE::SerializationInterface*)
-		{
-			std::scoped_lock guard{ lock };
-			areas.clear();
 		}
 	}
 
@@ -233,12 +208,20 @@ namespace Stock
 		}
 	}
 
-	void Install()
+	void Save(SKSE::SerializationInterface* a_intfc)
 	{
-		const auto serialization = SKSE::GetSerializationInterface();
-		serialization->SetUniqueID(kUniqueID);
-		serialization->SetSaveCallback(OnSave);
-		serialization->SetLoadCallback(OnLoad);
-		serialization->SetRevertCallback(OnRevert);
+		SaveAreas(a_intfc);
+	}
+
+	void Load(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version)
+	{
+		std::scoped_lock guard{ lock };
+		ReadStock(a_intfc, a_version);
+	}
+
+	void Revert()
+	{
+		std::scoped_lock guard{ lock };
+		areas.clear();
 	}
 }

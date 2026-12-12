@@ -4,6 +4,7 @@
 #include "Species.h"
 #include "Spot.h"
 #include "Stock.h"
+#include "Weather.h"
 
 #include <cmath>
 #include <limits>
@@ -18,8 +19,11 @@ namespace Cast
 		// factors at 1.0 gives one bite per 30 real seconds. Tuned in the M5 pass.
 		constexpr float kFishPerSecond = 1.0f / 30.0f;
 
-		// Vanilla gives junk on 10% of bites at a full spot: 0.1 / 0.9 of the fish rate.
-		constexpr float kJunkShare = 0.11f;
+		// Junk: about 5% of bites at an average full spot (vanilla: 10%), never changed by stock,
+		// spot or weather. That also caps the mean wait at about 10 minutes in the worst conditions.
+		// Junk is where the five artifact rings come from (rare junk), and the Dwarven rod's x4
+		// keeps it the rod for treasure hunting (about 20% junk).
+		constexpr float kJunkShare = 0.05f;
 		constexpr float kDwarvenJunk = 4.0f;  // vanilla GetFishCatchThresholdModifier
 
 		// Vanilla small-fish chance 0.5 x 0.4 (Alik'ri) or x 1.6 (Argonian).
@@ -123,7 +127,7 @@ namespace Cast
 
 		// What a long wait says about this cast, in words: the weakest of stock, spot, hidden
 		// richness and light. Shown by the fishing script after a minute without a bite.
-		std::string Hint(float a_stock, const Spot::Score& a_spot, const std::vector<Candidate>& a_candidates)
+		std::string Hint(float a_stock, const Spot::Score& a_spot, const Weather::Reading& a_weather, const std::vector<Candidate>& a_candidates)
 		{
 			float weightSum = 0.0f;
 			float lightSum = 0.0f;
@@ -135,7 +139,7 @@ namespace Cast
 			}
 			const float light = weightSum > 0.0f ? lightSum / weightSum : 1.0f;
 
-			enum class Cause { None, Stock, Shallow, Spot, Scarce, Light };
+			enum class Cause { None, Stock, Shallow, Spot, Scarce, Light, Weather };
 			Cause cause = Cause::None;
 			float lowest = 0.85f;  // above this nothing stands out
 			const auto consider = [&](Cause a_cause, float a_factor) {
@@ -150,6 +154,8 @@ namespace Cast
 				consider(Cause::Scarce, a_spot.richness);
 			}
 			consider(Cause::Light, light);
+			const auto weather = Weather::WeakestPart(a_weather);
+			consider(Cause::Weather, weather.factor);
 
 			switch (cause) {
 			case Cause::Stock:
@@ -162,10 +168,13 @@ namespace Cast
 				return "Fish seem scarce in these waters.";
 			case Cause::Light:
 				return "The fish don't seem to feed at this hour.";
+			case Cause::Weather:
+				return weather.text;
 			default:
 				return "It looks like the fish here are passive today.";
 			}
-		}	}
+		}
+	}
 
 	Result Start(const Input& a_input)
 	{
@@ -184,6 +193,7 @@ namespace Cast
 		const auto density = Stock::Get(a_input.spot);
 		const auto stock = density.factor;
 		const auto spot = Spot::ForCast(a_input.spot);
+		const auto weather = Weather::ForCast(a_input.biome);
 		const auto settings = Settings::Get();
 		const auto waitLimit = settings.waitLimit;
 
@@ -203,7 +213,8 @@ namespace Cast
 			candidate.light = LightAt(profile.light, hour);
 			candidate.month = profile.months[month];
 			candidate.rod = SizeFactor(rod, profile.size) * RareFactor(rod, profile.rare);
-			candidate.rate = kFishPerSecond * weight * stock * spot.total * candidate.light * candidate.month * candidate.rod;
+			candidate.rate = kFishPerSecond * weight * stock * spot.total * weather.total * candidate.light * candidate.month *
+			                 candidate.rod;
 			fishTotal += candidate.rate;
 			candidates.push_back(candidate);
 		}
@@ -223,7 +234,9 @@ namespace Cast
 			a_input.population);
 		report.total = total;
 		report.spotFactor = spot.total;
-		report.hint = Hint(density.stock, spot, candidates);  // a low drift day reads as "passive today"
+		report.weatherFactor = weather.total;
+		report.weatherLines = Weather::Describe(weather);
+		report.hint = Hint(density.stock, spot, weather, candidates);  // a low drift day reads as "passive today"
 		report.spotLines = Spot::Describe(spot);
 		report.waitLimit = waitLimit;
 		for (const auto& candidate : candidates) {
@@ -277,11 +290,13 @@ namespace Cast
 		if (!settings.logCasts) {
 			return result;
 		}
-		Spot::TraceLine();  // debug: where the line really lands
 
 		// Debug trace: every factor of this cast.
 		logs::info("Cast #{} at spot {:08X}: {}", report.number, report.spot, report.conditions);
 		for (const auto& line : report.spotLines) {
+			logs::info("  {}", line);
+		}
+		for (const auto& line : report.weatherLines) {
 			logs::info("  {}", line);
 		}
 		logs::info("  total {:.4f}/s (fish {:.4f}, junk {:.4f}): mean wait {:.1f} s, limit {}",

@@ -38,6 +38,9 @@ namespace Stock
 	// A fish was landed (a_landed) or got away at a_spot. Any thread.
 	void Catch(RE::TESObjectREFR* a_spot, bool a_landed);
 
-	// Registers the co-save callbacks. Call from SKSEPlugin_Load.
-	void Install();
+	// Co-save (called by Cosave).
+	inline constexpr std::uint32_t kRecord = 'STCK';
+	void Save(SKSE::SerializationInterface* a_intfc);
+	void Load(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version);
+	void Revert();
 }
